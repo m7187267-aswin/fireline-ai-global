@@ -33,6 +33,119 @@ interface SunFireGuidePanelProps {
   voiceStatus?: string;
 }
 
+const GUIDE_TEXT: Record<
+  AppLanguage,
+  {
+    heading: string;
+    subtitle: string;
+    sunUp: string;
+    sunUpSub: string;
+    peak: string;
+    sunDown: string;
+    sunDownSub: string;
+    safe: string;
+    safeSub: string;
+    chartTitle: string;
+    noFire: string;
+    smokeGoes: string;
+    seeSmoke: string;
+    call112: string;
+    stopVoice: string;
+    listenVoice: string;
+  }
+> = {
+  en: {
+    heading: "Today's Sun & Fire Time Guide",
+    subtitle: 'Simple, easy-to-read guide — when the sun rises, when fire danger peaks, and how to stay safe.',
+    sunUp: 'Sun Comes Up',
+    sunUpSub: 'Sunlight starts warming & drying leaves',
+    peak: 'Peak Fire Time',
+    sunDown: 'Sun Goes Down',
+    sunDownSub: 'Air cools and evening dew lowers risk',
+    safe: 'Safest Window',
+    safeSub: 'Coolest & most humid hours today',
+    chartTitle: '24-Hour Fire Danger Timeline (0–100)',
+    noFire: 'No Open Fire',
+    smokeGoes: 'Smoke Goes',
+    seeSmoke: 'See Smoke?',
+    call112: 'Call Forest/112',
+    stopVoice: 'Stop Voice',
+    listenVoice: 'Listen (Audio Guide)',
+  },
+  ta: {
+    heading: 'இன்றைய சூரியன் & தீ ஆபத்து வழிகாட்டி',
+    subtitle: 'யாரும் எளிதாகப் புரிந்து கொள்ளும் எளிய வானிலை மற்றும் பாதுகாப்பு விளக்கம்.',
+    sunUp: 'சூரியன் வரும் நேரம்',
+    sunUpSub: 'வெயில் தொடங்கி இலைகள் காய ஆரம்பிக்கும்',
+    peak: 'அதிக தீ ஆபத்து நேரம்',
+    sunDown: 'சூரியன் மறையும் நேரம்',
+    sunDownSub: 'குளிர்ச்சி & பனி ஆரம்பிக்கும் நேரம்',
+    safe: 'பாதுகாப்பான நேரம்',
+    safeSub: 'ஈரப்பதம் அதிகம் — தீ வாய்ப்பு குறைவு',
+    chartTitle: '24-மணி நேர தீ ஆபத்து வரைபடம் (0–100)',
+    noFire: 'தீ மூட்டாதீர்',
+    smokeGoes: 'காற்று திசை',
+    seeSmoke: 'புகை தெரிந்தால்',
+    call112: 'உடனே 112',
+    stopVoice: 'நிறுத்து (Stop)',
+    listenVoice: 'குரலில் கேளுங்கள்',
+  },
+  hi: {
+    heading: 'आज का सूरज और आग समय गाइड',
+    subtitle: 'आसान भाषा में — सूर्योदय, सबसे ज़्यादा आग का समय और सुरक्षित समय।',
+    sunUp: 'सूर्योदय',
+    sunUpSub: 'धूप से सूखी पत्तियाँ गर्म होती हैं',
+    peak: 'उच्च आग समय',
+    sunDown: 'सूर्यास्त',
+    sunDownSub: 'शाम की ठंडक से खतरा घटता है',
+    safe: 'सबसे सुरक्षित समय',
+    safeSub: 'सबसे ठंडे और नम घंटे',
+    chartTitle: '24 घंटे आग का खतरा (0–100)',
+    noFire: 'आग न जलाएं',
+    smokeGoes: 'धुआँ दिशा',
+    seeSmoke: 'धुआँ दिखे तो?',
+    call112: 'कॉल 112',
+    stopVoice: 'रोकें',
+    listenVoice: 'आवाज़ में सुनें',
+  },
+  ml: {
+    heading: 'ഇന്നത്തെ സൂര്യ & തീ സമയ ഗൈഡ്',
+    subtitle: 'എല്ലാവർക്കും എളുപ്പത്തിൽ മനസ്സിലാകുന്ന സുരക്ഷാ വിവരങ്ങൾ.',
+    sunUp: 'സൂര്യോദയം',
+    sunUpSub: 'വെയിൽ കടുത്ത് ഇലകൾ ഉണങ്ങുന്നു',
+    peak: 'ഉയർന്ന തീപിടുത്ത സമയം',
+    sunDown: 'സൂര്യാസ്തമയം',
+    sunDownSub: 'വൈകുന്നേരം തണുപ്പ് വർദ്ധിക്കുന്നു',
+    safe: 'സുരക്ഷിത സമയം',
+    safeSub: 'ഏറ്റവും കൂടുതൽ ഈർപ്പമുള്ള സമയം',
+    chartTitle: '24 മണിക്കൂർ തീ സാധ്യത (0–100)',
+    noFire: 'തീ കത്തിക്കരുത്',
+    smokeGoes: 'പുക ദിശ',
+    seeSmoke: 'പുക കണ്ടാൽ',
+    call112: 'വിളിക്കൂ 112',
+    stopVoice: 'നിർത്തുക',
+    listenVoice: 'ശബ്ദത്തിൽ കേൾക്കാം',
+  },
+  kn: {
+    heading: 'ಇಂದಿನ ಸೂರ್ಯ ಮತ್ತು ಬೆಂಕಿ ಸಮಯ ಮಾರ್ಗದರ್ಶಿ',
+    subtitle: 'ಎಲ್ಲರಿಗೂ ಸುಲಭವಾಗಿ ಅರ್ಥವಾಗುವ ಹವಾಮಾನ ಮತ್ತು ಸುರಕ್ಷತಾ ಮಾಹಿತಿ.',
+    sunUp: 'ಸೂರ್ಯೋದಯ',
+    sunUpSub: 'ಬಿಸಿಲಿನಿಂದ ಒಣ ಎಲೆಗಳು ಬಿಸಿಯಾಗುತ್ತವೆ',
+    peak: 'ಹೆಚ್ಚಿನ ಬೆಂಕಿ ಸಮಯ',
+    sunDown: 'ಸೂರ್ಯಾಸ್ತ',
+    sunDownSub: 'ಸಂಜೆ ತಂಪು ಹೆಚ್ಚಿ ಅಪಾಯ ಕಡಿಮೆ',
+    safe: 'ಸುರಕ್ಷಿತ ಸಮಯ',
+    safeSub: 'ಹೆಚ್ಚು ತೇವಾಂಶ ಇರುವ ಸಮಯ',
+    chartTitle: '24 ಗಂಟೆಗಳ ಬೆಂಕಿ ಅಪಾಯ (0–100)',
+    noFire: 'ಬೆಂಕಿ ಹಚ್ಚಬೇಡಿ',
+    smokeGoes: 'ಹೊಗೆ ದಿಕ್ಕು',
+    seeSmoke: 'ಹೊಗೆ ಕಂಡರೆ?',
+    call112: 'ಕರೆ 112',
+    stopVoice: 'ನಿಲ್ಲಿಸಿ',
+    listenVoice: 'ಧ್ವನಿಯಲ್ಲಿ ಕೇಳಿ',
+  },
+};
+
 export default function SunFireGuidePanel({
   lang,
   grid,
@@ -44,6 +157,7 @@ export default function SunFireGuidePanel({
   voiceStatus,
 }: SunFireGuidePanelProps) {
   const isTa = lang === 'ta';
+  const g = GUIDE_TEXT[lang];
   const sunrise = weather.sunrise ?? '06:20';
   const sunset = weather.sunset ?? '18:10';
   const peakStart = weather.peakFireStart ?? '12:00';
@@ -77,15 +191,9 @@ export default function SunFireGuidePanel({
           <div>
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Sunrise className="w-4 h-4 text-amber-400" />
-              {isTa
-                ? `இன்றைய சூரியன் & தீ ஆபத்து வழிகாட்டி — ${grid.regionName}`
-                : `Today's Sun & Fire Time Guide — ${grid.regionName}`}
+              {g.heading} — {grid.regionName}
             </h2>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {isTa
-                ? 'யாரும் எளிதாகப் புரிந்து கொள்ளும் எளிய வானிலை மற்றும் பாதுகாப்பு விளக்கம்.'
-                : 'Simple, easy-to-read guide for everyone — when the sun rises, when fire danger peaks, and how to stay safe.'}
-            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">{g.subtitle}</p>
           </div>
           <div className="flex flex-col items-end gap-1">
             <button
@@ -98,13 +206,7 @@ export default function SunFireGuidePanel({
               }`}
             >
               <Volume2 className="w-4 h-4" />
-              {isSpeaking
-                ? isTa
-                  ? 'நிறுத்து (Stop)'
-                  : 'Stop Voice'
-                : isTa
-                ? 'குரலில் கேளுங்கள்'
-                : 'Listen (Audio Guide)'}
+              {isSpeaking ? g.stopVoice : g.listenVoice}
             </button>
             {voiceStatus && (
               <span className="text-[10px] text-sky-300 font-mono">{voiceStatus}</span>
@@ -117,7 +219,7 @@ export default function SunFireGuidePanel({
           <div className="rounded-xl p-3 bg-[#081224] border border-amber-500/30">
             <div className="flex items-center gap-2 text-amber-300 text-xs font-semibold">
               <Sunrise className="w-4 h-4" />
-              {isTa ? 'சூரியன் வரும் நேரம்' : 'Sun Comes Up'}
+              {g.sunUp}
             </div>
             <div className="text-xl font-bold font-mono text-white mt-1">
               {sunrise}{' '}
@@ -125,17 +227,13 @@ export default function SunFireGuidePanel({
                 {weather.timezone ?? 'Local'}
               </span>
             </div>
-            <div className="text-[10.5px] text-slate-400 mt-0.5">
-              {isTa
-                ? 'வெயில் தொடங்கி இலைகள் காய ஆரம்பிக்கும்'
-                : 'Sunlight starts warming & drying dry leaves'}
-            </div>
+            <div className="text-[10.5px] text-slate-400 mt-0.5">{g.sunUpSub}</div>
           </div>
 
           <div className="rounded-xl p-3 bg-[#1a0d12] border border-rose-500/40">
             <div className="flex items-center gap-2 text-rose-300 text-xs font-semibold">
               <Flame className="w-4 h-4" />
-              {isTa ? 'அதிக தீ ஆபத்து நேரம்' : 'Peak Fire Time'}
+              {g.peak}
             </div>
             <div className="text-xl font-bold font-mono text-rose-200 mt-1">
               {peakStart} – {peakEnd}
@@ -150,7 +248,7 @@ export default function SunFireGuidePanel({
           <div className="rounded-xl p-3 bg-[#081224] border border-orange-500/30">
             <div className="flex items-center gap-2 text-orange-300 text-xs font-semibold">
               <Sunset className="w-4 h-4" />
-              {isTa ? 'சூரியன் மறையும் நேரம்' : 'Sun Goes Down'}
+              {g.sunDown}
             </div>
             <div className="text-xl font-bold font-mono text-white mt-1">
               {sunset}{' '}
@@ -158,26 +256,18 @@ export default function SunFireGuidePanel({
                 {weather.timezone ?? 'Local'}
               </span>
             </div>
-            <div className="text-[10.5px] text-slate-400 mt-0.5">
-              {isTa
-                ? 'குளிர்ச்சி & பனி ஆரம்பிக்கும் நேரம்'
-                : 'Air cools down and evening dew lowers risk'}
-            </div>
+            <div className="text-[10.5px] text-slate-400 mt-0.5">{g.sunDownSub}</div>
           </div>
 
           <div className="rounded-xl p-3 bg-[#071915] border border-emerald-500/35">
             <div className="flex items-center gap-2 text-emerald-300 text-xs font-semibold">
               <ShieldCheck className="w-4 h-4" />
-              {isTa ? 'பாதுகாப்பான நேரம்' : 'Safest Window'}
+              {g.safe}
             </div>
             <div className="text-xl font-bold font-mono text-emerald-200 mt-1">
               {safeWindow}
             </div>
-            <div className="text-[10.5px] text-emerald-300/80 mt-0.5">
-              {isTa
-                ? 'ஈரப்பதம் அதிகம் — தீப் பரவும் வாய்ப்பு குறைவு'
-                : 'Coolest & most humid hours today'}
-            </div>
+            <div className="text-[10.5px] text-emerald-300/80 mt-0.5">{g.safeSub}</div>
           </div>
         </div>
 
@@ -185,11 +275,7 @@ export default function SunFireGuidePanel({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
           <div className="lg:col-span-6 bg-[#070d18] border border-[#162238] rounded-xl p-3">
             <div className="text-[11px] font-semibold text-slate-200 mb-1.5 flex items-center justify-between">
-              <span>
-                {isTa
-                  ? '24-மணி நேர தீ ஆபத்து வரைபடம் (0–100)'
-                  : '24-Hour Fire Danger Timeline (0–100)'}
-              </span>
+              <span>{g.chartTitle}</span>
               <span className="text-[10px] font-mono text-slate-400">
                 {weather.timezone ?? 'Local Time'}
               </span>
@@ -272,30 +358,20 @@ export default function SunFireGuidePanel({
             <div className="grid grid-cols-3 gap-2 text-[10px]">
               <div className="p-2 rounded-lg bg-[#0b1526] border border-[#1d2e4a] text-center">
                 <Flame className="w-4 h-4 text-rose-400 mx-auto mb-1" />
-                <div className="font-semibold text-slate-100">
-                  {isTa ? 'தீ மூட்டாதீர்' : 'No Open Fire'}
-                </div>
-                <div className="text-slate-400">
-                  {isTa ? `${peakStart}–${peakEnd}` : `${peakStart}–${peakEnd}`}
-                </div>
+                <div className="font-semibold text-slate-100">{g.noFire}</div>
+                <div className="text-slate-400">{peakStart}–{peakEnd}</div>
               </div>
               <div className="p-2 rounded-lg bg-[#0b1526] border border-[#1d2e4a] text-center">
                 <Wind className="w-4 h-4 text-amber-400 mx-auto mb-1" />
-                <div className="font-semibold text-slate-100">
-                  {isTa ? 'காற்று திசை' : 'Smoke Goes'}
-                </div>
+                <div className="font-semibold text-slate-100">{g.smokeGoes}</div>
                 <div className="text-amber-300 font-mono">
                   → {sentinel.windVector.label} ({weather.windSpeedKmh} km/h)
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-[#0b1526] border border-[#1d2e4a] text-center">
                 <PhoneCall className="w-4 h-4 text-emerald-400 mx-auto mb-1" />
-                <div className="font-semibold text-slate-100">
-                  {isTa ? 'புகை தெரிந்தால்' : 'See Smoke?'}
-                </div>
-                <div className="text-emerald-300">
-                  {isTa ? 'உடனே தகவல்' : 'Call Forest/112'}
-                </div>
+                <div className="font-semibold text-slate-100">{g.seeSmoke}</div>
+                <div className="text-emerald-300">{g.call112}</div>
               </div>
             </div>
           </div>

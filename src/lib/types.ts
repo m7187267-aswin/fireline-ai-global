@@ -13,7 +13,7 @@ export type AgentId =
   | 'strategist'
   | 'commander';
 
-export type AppLanguage = 'en' | 'ta';
+export type AppLanguage = 'en' | 'ta' | 'hi' | 'ml' | 'kn';
 
 export interface GeoBounds {
   south: number;

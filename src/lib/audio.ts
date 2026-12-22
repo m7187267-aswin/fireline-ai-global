@@ -57,7 +57,7 @@ export function playAlertChime(severity: 'fire' | 'info' = 'fire'): void {
  */
 export function speakTextSafely(
   text: string,
-  preferredLang: 'ta' | 'en',
+  preferredLang: 'en' | 'ta' | 'hi' | 'ml' | 'kn',
   onStart?: (voiceInfo: string) => void,
   onEnd?: () => void,
   onError?: (reason: string) => void
@@ -83,10 +83,10 @@ export function speakTextSafely(
       const voices = synth.getVoices();
       let selected: SpeechSynthesisVoice | undefined;
 
-      if (preferredLang === 'ta') {
+      if (preferredLang !== 'en') {
         selected =
-          voices.find((v) => v.lang.toLowerCase().startsWith('ta-in')) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('ta'));
+          voices.find((v) => v.lang.toLowerCase().startsWith(`${preferredLang}-in`)) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(preferredLang));
       }
 
       if (!selected) {
@@ -99,14 +99,15 @@ export function speakTextSafely(
       }
 
       const usedFallbackEnglish =
-        preferredLang === 'ta' && (!selected || !selected.lang.toLowerCase().startsWith('ta'));
+        preferredLang !== 'en' &&
+        (!selected || !selected.lang.toLowerCase().startsWith(preferredLang));
 
       const utter = new SpeechSynthesisUtterance(text);
       if (selected) {
         utter.voice = selected;
         utter.lang = selected.lang;
       } else {
-        utter.lang = preferredLang === 'ta' ? 'ta-IN' : 'en-IN';
+        utter.lang = `${preferredLang}-IN`;
       }
       utter.rate = 0.96;
       utter.pitch = 1.0;
@@ -122,7 +123,7 @@ export function speakTextSafely(
 
       onStart?.(
         usedFallbackEnglish
-          ? `Reading aloud (${selected?.name ?? 'Default voice'} — install Tamil voice in Windows for Tamil speech)`
+          ? `Reading aloud (${selected?.name ?? 'Default voice'} — install ${preferredLang.toUpperCase()} voice on device for native speech)`
           : `Speaking: ${selected?.name ?? 'System Voice'}`
       );
 

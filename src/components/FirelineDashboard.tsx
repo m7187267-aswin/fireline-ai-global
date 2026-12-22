@@ -8,6 +8,7 @@ import {
   Bot,
   CloudFog,
   Droplets,
+  FileDown,
   Flame,
   Globe,
   Languages,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Satellite,
   Search,
+  Share2,
   SlidersHorizontal,
   Sunrise,
   Thermometer,
@@ -36,6 +38,8 @@ import {
 } from '@/lib/nilgirisData';
 import { runCommanderOrchestration } from '@/lib/agents/commanderAgent';
 import { assessMultiHazards } from '@/lib/hazards';
+import { exportIncidentReportPdf } from '@/lib/exportReport';
+import { I18N, LANGUAGE_OPTIONS } from '@/lib/i18n';
 import {
   playAlertChime,
   sendBrowserNotification,
@@ -49,11 +53,16 @@ import {
   TerrainGrid,
   WeatherState,
 } from '@/lib/types';
-import type { BaseMapStyle, LayerVisibility } from './NilgirisMap';
+import type { AirQualityResponse } from '@/app/api/air-quality/route';
+import type { SatelliteHotspot } from '@/app/api/hotspots/route';
+import type { IoTSensorReading } from '@/app/api/iot/route';
+import type { BaseMapStyle, CitizenPin, LayerVisibility } from './NilgirisMap';
 import AgentCommsPanel from './AgentCommsPanel';
 import TelemetryPanel from './TelemetryPanel';
 import SunFireGuidePanel from './SunFireGuidePanel';
 import MultiHazardPanel from './MultiHazardPanel';
+import AirQualityIoTPanel from './AirQualityIoTPanel';
+import ReportShareModal from './ReportShareModal';
 
 const NilgirisMap = dynamic(() => import('./NilgirisMap'), {
   ssr: false,
@@ -122,6 +131,19 @@ export default function FirelineDashboard() {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<1 | 2 | 4>(1);
   const [baseMap, setBaseMap] = useState<BaseMapStyle>('satellite');
+  const [is3D, setIs3D] = useState<boolean>(false);
+  const [reportOpen, setReportOpen] = useState<boolean>(false);
+  const [citizenPins, setCitizenPins] = useState<CitizenPin[]>([]);
+  const [airQuality, setAirQuality] = useState<AirQualityResponse | null>(null);
+  const [hotspotsInfo, setHotspotsInfo] = useState<{
+    configured: boolean;
+    hotspots: SatelliteHotspot[];
+    message?: string;
+  }>({ configured: false, hotspots: [] });
+  const [iotMode, setIotMode] = useState<'demo-simulated' | 'live-hardware'>('demo-simulated');
+  const [iotNodes, setIotNodes] = useState<IoTSensorReading[]>([]);
+  const [evacRoute, setEvacRoute] = useState<[number, number][]>([]);
+  const alertedIoTNodesRef = useRef<Set<string>>(new Set());
   const [layers, setLayers] = useState<LayerVisibility>({
     riskHeatmap: true,
     fuelZones: false,
@@ -130,6 +152,9 @@ export default function FirelineDashboard() {
     fireline: true,
     units: true,
     landmarks: true,
+    smokePlume: true,
+    evacuation: true,
+    iotSensors: true,
   });
 
   const triggerInstantAlert = useCallback(
@@ -167,8 +192,9 @@ export default function FirelineDashboard() {
   };
 
   const isTa = lang === 'ta';
+  const t = I18N[lang];
 
-  // Fetch REAL live weather + sun times + 24h forecast + real elevation DEM for ANY forest
+  // Fetch REAL live weather + sun times + 24h forecast + real elevation DEM + AQI + NASA FIRMS + IoT
   const fetchForestEnvironment = useCallback(async (forest: ForestLocation) => {
     setLoadingLive(true);
     const bounds =
@@ -177,7 +203,7 @@ export default function FirelineDashboard() {
         : buildBoundsAround(forest.lat, forest.lng, 12);
 
     try {
-      const [wRes, eRes] = await Promise.all([
+      const [wRes, eRes, aRes, hRes, iRes] = await Promise.all([
         fetch(
           `/api/weather?lat=${forest.lat}&lng=${forest.lng}&name=${encodeURIComponent(
             forest.name
@@ -188,6 +214,12 @@ export default function FirelineDashboard() {
           `/api/elevation?south=${bounds.south}&north=${bounds.north}&west=${bounds.west}&east=${bounds.east}`,
           { cache: 'no-store' }
         ),
+        fetch(`/api/air-quality?lat=${forest.lat}&lng=${forest.lng}`, { cache: 'no-store' }),
+        fetch(
+          `/api/hotspots?south=${bounds.south}&north=${bounds.north}&west=${bounds.west}&east=${bounds.east}`,
+          { cache: 'no-store' }
+        ),
+        fetch(`/api/iot?lat=${forest.lat}&lng=${forest.lng}`, { cache: 'no-store' }),
       ]);
 
       if (wRes.ok) {
@@ -206,6 +238,19 @@ export default function FirelineDashboard() {
       } else {
         setGrid(buildRegionTerrainGrid(forest));
       }
+
+      if (aRes.ok) {
+        setAirQuality(await aRes.json());
+      }
+      if (hRes.ok) {
+        setHotspotsInfo(await hRes.json());
+      }
+      if (iRes.ok) {
+        const iData: { mode: 'demo-simulated' | 'live-hardware'; nodes: IoTSensorReading[] } =
+          await iRes.json();
+        setIotMode(iData.mode);
+        setIotNodes(iData.nodes ?? []);
+      }
     } catch {
       setGrid(buildRegionTerrainGrid(forest));
     } finally {
@@ -217,6 +262,88 @@ export default function FirelineDashboard() {
   useEffect(() => {
     void fetchForestEnvironment(INITIAL_FOREST);
   }, [fetchForestEnvironment]);
+
+  // Real-Time 30s Auto-Watch for live IoT hardware spikes & NASA FIRMS satellite hotspots
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      const bounds =
+        activeForest.id === 'ooty-nilgiris'
+          ? NILGIRIS_BOUNDS
+          : buildBoundsAround(activeForest.lat, activeForest.lng, 12);
+      try {
+        const [iRes, hRes] = await Promise.all([
+          fetch(`/api/iot?lat=${activeForest.lat}&lng=${activeForest.lng}`, { cache: 'no-store' }),
+          fetch(
+            `/api/hotspots?south=${bounds.south}&north=${bounds.north}&west=${bounds.west}&east=${bounds.east}`,
+            { cache: 'no-store' }
+          ),
+        ]);
+        if (iRes.ok) {
+          const iData: { mode: 'demo-simulated' | 'live-hardware'; nodes: IoTSensorReading[] } =
+            await iRes.json();
+          setIotMode(iData.mode);
+          setIotNodes(iData.nodes ?? []);
+          for (const node of iData.nodes ?? []) {
+            if (node.alert && !alertedIoTNodesRef.current.has(`${node.nodeId}-${node.updatedAt}`)) {
+              alertedIoTNodesRef.current.add(`${node.nodeId}-${node.updatedAt}`);
+              setIgnitions((prev) => [...prev.slice(-3), { lat: node.lat, lng: node.lng }]);
+              triggerInstantAlert(
+                `📡 IoT FIRE ALERT — ${node.nodeId}`,
+                `Smoke ${node.smokePpm} ppm / Temp ${node.tempC}°C detected at ${node.label}. Auto-response triggered!`,
+                'fire'
+              );
+            }
+          }
+        }
+        if (hRes.ok) {
+          setHotspotsInfo(await hRes.json());
+        }
+      } catch {
+        // Silent retry next tick
+      }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [activeForest, triggerInstantAlert]);
+
+  // Fetch REAL road-network evacuation route (OSRM) from active fire to safest upwind landmark
+  useEffect(() => {
+    if (ignitions.length === 0 || grid.landmarks.length === 0) {
+      setEvacRoute([]);
+      return;
+    }
+    const ig = ignitions[0];
+    const pushRad = (((weather.windDirectionDeg + 180) % 360) * Math.PI) / 180;
+    const upwindLat = ig.lat - Math.cos(pushRad) * 0.048;
+    const upwindLng = ig.lng - Math.sin(pushRad) * 0.048;
+
+    let safeLm = grid.landmarks[0];
+    let bestDist = Infinity;
+    for (const lm of grid.landmarks) {
+      const d = Math.hypot(lm.lat - upwindLat, lm.lng - upwindLng);
+      if (d < bestDist) {
+        bestDist = d;
+        safeLm = lm;
+      }
+    }
+
+    let cancelled = false;
+    fetch(
+      `/api/route?fromLat=${ig.lat}&fromLng=${ig.lng}&toLat=${safeLm.lat}&toLng=${safeLm.lng}`,
+      { cache: 'no-store' }
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { coords?: [number, number][] } | null) => {
+        if (!cancelled && Array.isArray(d?.coords) && d.coords.length >= 2) {
+          setEvacRoute(d.coords);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setEvacRoute([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ignitions, grid.landmarks, weather.windDirectionDeg]);
 
   // Switch active forest cleanly (works for ANY location worldwide!)
   const handleSelectForest = useCallback(
@@ -479,42 +606,34 @@ export default function FirelineDashboard() {
     setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  // Big traffic-light safety banner style
+  // Big traffic-light safety banner style (translated across all 5 languages!)
   const safetyBanner =
     output.sentinel.riskLevel === 'EXTREME'
       ? {
           bg: 'bg-rose-500/15 border-rose-500/50 text-rose-100',
           dot: 'bg-rose-500',
-          label: isTa ? '🔴 மிக அதிக ஆபத்து — எச்சரிக்கை!' : 'EXTREME DANGER — STAY ALERT!',
-          sub: isTa
-            ? 'தீ மிக வேகமாகப் பரவும். காட்டுக்குள் தீ மூட்ட வேண்டாம்; புகை கண்டால் உடனே தகவல் சொல்லுங்கள்.'
-            : 'Fire spreads very fast right now. Do not light fires and report any smoke immediately.',
+          label: t.extTitle,
+          sub: t.extSub,
         }
       : output.sentinel.riskLevel === 'HIGH'
       ? {
           bg: 'bg-orange-500/15 border-orange-500/50 text-orange-100',
           dot: 'bg-orange-500',
-          label: isTa ? '🟠 அதிக தீ ஆபத்து!' : 'HIGH FIRE RISK — BE VERY CAREFUL',
-          sub: isTa
-            ? 'வெயில் & காற்று அதிகம். கவனமாக இருக்கவும்; தீப்புள்ளி எதுவும் வேண்டாம்.'
-            : 'Hot/dry or windy conditions. Avoid open flames and monitor wind direction.',
+          label: t.highTitle,
+          sub: t.highSub,
         }
       : output.sentinel.riskLevel === 'MODERATE'
       ? {
           bg: 'bg-amber-500/15 border-amber-500/45 text-amber-100',
           dot: 'bg-amber-400',
-          label: isTa ? '🟡 கவனமாக இருங்கள் (நடுத்தர ஆபத்து)' : 'BE CAREFUL — MODERATE RISK',
-          sub: isTa
-            ? 'பகலில் ஈரப்பதம் குறையும். அதிக ஆபத்து நேரத்தை கீழே பாருங்கள்.'
-            : 'Vegetation may dry out during afternoon peak sun. Check the Sun & Fire guide below.',
+          label: t.modTitle,
+          sub: t.modSub,
         }
       : {
           bg: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-100',
           dot: 'bg-emerald-400',
-          label: isTa ? '🟢 இன்று பாதுகாப்பானது (குறைந்த ஆபத்து)' : 'SAFE TODAY — LOW FIRE RISK',
-          sub: isTa
-            ? 'ஈரப்பதம் நன்றாக உள்ளது. இயல்பு நிலையில் கண்காணிப்பு தொடர்கிறது.'
-            : 'Cool & humid air right now. Live monitoring remains active across this forest.',
+          label: t.safeTitle,
+          sub: t.safeSub,
         };
 
   return (
@@ -542,13 +661,7 @@ export default function FirelineDashboard() {
                       : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
                   }`}
                 >
-                  {weather.source === 'live-open-meteo'
-                    ? isTa
-                      ? 'நேரடி வானிலை'
-                      : 'LIVE WEATHER'
-                    : isTa
-                    ? 'மாதிரி நிலை'
-                    : 'SIM OVERRIDE'}
+                  {weather.source === 'live-open-meteo' ? t.liveWeather : t.simOverride}
                 </span>
               </div>
               <p className="text-[10.5px] text-slate-400">
@@ -570,11 +683,7 @@ export default function FirelineDashboard() {
                   setSearchQuery(e.target.value);
                   setDropdownOpen(true);
                 }}
-                placeholder={
-                  isTa
-                    ? 'உலகின் எந்தக் காட்டையும் தேடுங்கள் (Amazon, Bandipur, Ooty...)'
-                    : 'Search ANY forest worldwide (Amazon, California, Bandipur, Ooty...)'
-                }
+                placeholder={t.searchPlaceholder}
                 className="w-full bg-transparent text-sm sm:text-xs text-white placeholder:text-slate-400 focus:outline-none"
               />
               {searching && <RefreshCw className="w-3.5 h-3.5 text-slate-400 animate-spin" />}
@@ -604,15 +713,42 @@ export default function FirelineDashboard() {
             )}
           </div>
 
-          {/* Actions: Tamil/EN toggle + Voice Listen + Sync Live */}
-          <div className="flex items-center gap-1.5">
+          {/* Actions: 5-Language selector + Report/WhatsApp + PDF + Voice + Alerts + Sync */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-orange-500/15 border border-orange-500/40 text-[11px] font-bold text-orange-200">
+              <Languages className="w-3.5 h-3.5 shrink-0" />
+              <select
+                value={lang}
+                onChange={(e) => setLang(e.target.value as AppLanguage)}
+                className="bg-transparent focus:outline-none cursor-pointer text-orange-100"
+                aria-label="Language"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code} className="bg-[#0b1220] text-white">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <button
-              onClick={() => setLang((p) => (p === 'en' ? 'ta' : 'en'))}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/40 text-[11px] font-bold text-orange-200 transition-colors"
-              title="Switch Tamil / English"
+              type="button"
+              onClick={() => setReportOpen(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/50 text-[11px] font-semibold text-emerald-200 transition-colors"
+              title="Report smoke/hazard with GPS or share via WhatsApp/SMS"
             >
-              <Languages className="w-3.5 h-3.5" />
-              {isTa ? 'English' : 'தமிழ்'}
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t.reportSmoke}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => exportIncidentReportPdf(grid, weather, output, hazards, airQuality)}
+              className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-[11px] font-semibold text-indigo-200 transition-colors"
+              title="Download / print official PDF Incident Brief"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              <span>{t.exportReport}</span>
             </button>
 
             <button
@@ -625,9 +761,7 @@ export default function FirelineDashboard() {
               title="Hear safety report read aloud"
             >
               <Volume2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">
-                {isSpeaking ? (isTa ? 'நிறுத்து' : 'Stop') : isTa ? 'கேளுங்கள்' : 'Listen'}
-              </span>
+              <span className="hidden sm:inline">{isSpeaking ? t.stop : t.listen}</span>
             </button>
 
             <button
@@ -654,9 +788,7 @@ export default function FirelineDashboard() {
               title="Enable instant desktop fire & landslide notifications"
             >
               {notifEnabled ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
-              <span className="hidden xl:inline">
-                {notifEnabled ? (isTa ? 'அலர்ட் ON' : 'Alerts ON') : isTa ? 'அலர்ட்' : 'Alerts'}
-              </span>
+              <span className="hidden xl:inline">{notifEnabled ? t.alertsOn : t.alerts}</span>
             </button>
 
             <button
@@ -667,7 +799,7 @@ export default function FirelineDashboard() {
               title="Refresh live weather & elevation"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingLive ? 'animate-spin' : ''}`} />
-              <span className="hidden md:inline">{isTa ? 'புதுப்பி' : 'Sync Live'}</span>
+              <span className="hidden md:inline">{t.syncLive}</span>
             </button>
           </div>
         </div>
@@ -675,7 +807,7 @@ export default function FirelineDashboard() {
         {/* GLOBAL FOREST QUICK-JUMP STRIP */}
         <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <span className="text-[10px] font-mono uppercase text-slate-500 mr-1 shrink-0">
-            {isTa ? 'காடுகள்:' : 'Forests:'}
+            {t.forests}
           </span>
           {GLOBAL_FOREST_PRESETS.map((f) => {
             const active = activeForest.id === f.id;
@@ -945,6 +1077,9 @@ export default function FirelineDashboard() {
                   ['fireline', isTa ? 'AI தடுப்புக் கோடு' : 'AI Fireline Break'],
                   ['units', isTa ? 'மீட்புக் குழுக்கள்' : 'Autonomous Units (A*)'],
                   ['fuelZones', isTa ? 'மரங்கள் / தாவரம்' : 'Fuel Ecosystems'],
+                  ['smokePlume', isTa ? 'புகை பரவும் திசை' : 'Smoke Drift Plume'],
+                  ['evacuation', isTa ? 'பாதுகாப்பு வழி' : 'Safe Evacuation Path'],
+                  ['iotSensors', isTa ? 'IoT சென்சார்கள்' : 'IoT Sensor Nodes'],
                   ['landmarks', isTa ? 'இடப் பெயர்கள்' : 'Landmarks'],
                 ] as [keyof LayerVisibility, string][]
               ).map(([key, label]) => (
@@ -1002,11 +1137,17 @@ export default function FirelineDashboard() {
             weather={weather}
             output={output}
             ignitions={ignitions}
+            citizenPins={citizenPins}
+            iotNodes={iotNodes}
+            satelliteHotspots={hotspotsInfo.hotspots}
             stepIndex={stepIndex}
             maxSteps={maxSteps}
             isPlaying={isPlaying}
             playbackSpeed={playbackSpeed}
             baseMap={baseMap}
+            is3D={is3D}
+            evacRoute={evacRoute}
+            onToggle3D={() => setIs3D((v) => !v)}
             layers={layers}
             onIgniteAt={handleIgniteAt}
             onStepChange={(s) => {
@@ -1056,6 +1197,16 @@ export default function FirelineDashboard() {
         {/* ALL POSSIBLE HAZARDS (FIRE, LANDSLIDE, FOG, WIND, FLASH FLOOD) + SAFETY GUIDE */}
         <MultiHazardPanel lang={lang} grid={grid} hazards={hazards} />
 
+        {/* LIVE AIR QUALITY (PM2.5/AQI), NASA FIRMS SATELLITE WATCH & IOT SENSOR FEED */}
+        <AirQualityIoTPanel
+          lang={lang}
+          airQuality={airQuality}
+          hotspotsInfo={hotspotsInfo}
+          iotMode={iotMode}
+          iotNodes={iotNodes}
+          windLabel={output.sentinel.windVector.label}
+        />
+
         {/* BOTTOM PANEL — Comparative Burned Area Chart & Unit Dispatch Matrix */}
         <TelemetryPanel
           timeSeries={output.timeSeries}
@@ -1065,6 +1216,37 @@ export default function FirelineDashboard() {
         />
       </div>
 
+      {/* CITIZEN HAZARD REPORT & WHATSAPP/SMS SHARE MODAL */}
+      <ReportShareModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        grid={grid}
+        weather={weather}
+        output={output}
+        onSubmitPin={(rep) => {
+          const time = new Date().toLocaleTimeString('en-IN', {
+            hour12: false,
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          setCitizenPins((prev) => [
+            ...prev.slice(-9),
+            { id: `pin-${Date.now()}`, ...rep, time },
+          ]);
+          if (rep.type === 'Smoke / Fire') {
+            setIgnitions((prev) => [...prev.slice(-3), { lat: rep.lat, lng: rep.lng }]);
+            setStepIndex(0);
+            setIsPlaying(true);
+          }
+          triggerInstantAlert(
+            `Citizen Report: ${rep.type}`,
+            `${rep.note} (${rep.lat.toFixed(3)}, ${rep.lng.toFixed(3)})`,
+            rep.type === 'Smoke / Fire' ? 'fire' : 'hazard'
+          );
+          setMobileTab('map');
+        }}
+      />
+
       {/* MOBILE / TABLET APP BOTTOM NAVIGATION BAR (hidden on laptop/desktop) */}
       <nav
         aria-label="Mobile Navigation"
@@ -1073,10 +1255,10 @@ export default function FirelineDashboard() {
         <div className="grid grid-cols-4 h-16">
           {(
             [
-              ['map', isTa ? 'வரைபடம்' : 'Map', MapIcon],
-              ['controls', isTa ? 'கட்டுப்பாடு' : 'Controls', SlidersHorizontal],
-              ['agents', isTa ? 'AI குழு' : 'Agents', Bot],
-              ['guide', isTa ? 'வழிகாட்டி' : 'Guide', Sunrise],
+              ['map', t.tabMap, MapIcon],
+              ['controls', t.tabControls, SlidersHorizontal],
+              ['agents', t.tabAgents, Bot],
+              ['guide', t.tabGuide, Sunrise],
             ] as const
           ).map(([id, label, Icon]) => {
             const active = mobileTab === id;

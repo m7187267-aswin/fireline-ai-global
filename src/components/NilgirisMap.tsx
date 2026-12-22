@@ -11,10 +11,21 @@ import {
   TerrainGrid,
   WeatherState,
 } from '@/lib/types';
-import { Pause, Play, RotateCcw, Compass } from 'lucide-react';
+import { Pause, Play, RotateCcw, Compass, Box } from 'lucide-react';
 import { degToCompass } from '@/lib/agents/sentinelAgent';
+import type { IoTSensorReading } from '@/app/api/iot/route';
+import type { SatelliteHotspot } from '@/app/api/hotspots/route';
 
 export type BaseMapStyle = 'satellite' | 'terrain' | 'dark';
+
+export interface CitizenPin {
+  id: string;
+  lat: number;
+  lng: number;
+  type: string;
+  note: string;
+  time: string;
+}
 
 export interface LayerVisibility {
   riskHeatmap: boolean;
@@ -24,6 +35,9 @@ export interface LayerVisibility {
   fireline: boolean;
   units: boolean;
   landmarks: boolean;
+  smokePlume: boolean;
+  evacuation: boolean;
+  iotSensors: boolean;
 }
 
 interface NilgirisMapProps {
@@ -31,11 +45,17 @@ interface NilgirisMapProps {
   weather: WeatherState;
   output: CommanderOutput;
   ignitions: { lat: number; lng: number }[];
+  citizenPins: CitizenPin[];
+  iotNodes: IoTSensorReading[];
+  satelliteHotspots: SatelliteHotspot[];
   stepIndex: number;
   maxSteps: number;
   isPlaying: boolean;
   playbackSpeed: 1 | 2 | 4;
   baseMap: BaseMapStyle;
+  is3D: boolean;
+  evacRoute?: [number, number][];
+  onToggle3D: () => void;
   layers: LayerVisibility;
   onIgniteAt: (lat: number, lng: number) => void;
   onStepChange: (step: number) => void;
@@ -181,11 +201,17 @@ export default function NilgirisMap({
   weather,
   output,
   ignitions,
+  citizenPins,
+  iotNodes,
+  satelliteHotspots,
   stepIndex,
   maxSteps,
   isPlaying,
   playbackSpeed,
   baseMap,
+  is3D,
+  evacRoute,
+  onToggle3D,
   layers,
   onIgniteAt,
   onStepChange,
@@ -384,6 +410,142 @@ export default function NilgirisMap({
           iconSize: [0, 0],
         }),
       }).addTo(group);
+
+      // Animated Downwind Smoke Drift Plume Cone
+      if (layers.smokePlume) {
+        const pushRad = (((weather.windDirectionDeg + 180) % 360) * Math.PI) / 180;
+        const lengthDeg = 0.04 + Math.min(0.08, (weather.windSpeedKmh / 40) * 0.07);
+        const spreadRad = 0.28; // ~16 deg half-angle cone
+        const p1: [number, number] = [ig.lat, ig.lng];
+        const p2: [number, number] = [
+          ig.lat + Math.cos(pushRad - spreadRad) * lengthDeg,
+          ig.lng + Math.sin(pushRad - spreadRad) * lengthDeg,
+        ];
+        const p3: [number, number] = [
+          ig.lat + Math.cos(pushRad + spreadRad) * lengthDeg,
+          ig.lng + Math.sin(pushRad + spreadRad) * lengthDeg,
+        ];
+        L.polygon([p1, p2, p3], {
+          color: '#cbd5e1',
+          weight: 1,
+          opacity: 0.35,
+          fillColor: '#94a3b8',
+          fillOpacity: 0.26,
+          interactive: false,
+        }).addTo(group);
+      }
+    });
+
+    // Safe Evacuation Route (upwind away from active fire toward safest zone)
+    if (layers.evacuation && ignitions.length > 0 && grid.landmarks.length > 0) {
+      const ig = ignitions[0];
+      const pushRad = (((weather.windDirectionDeg + 180) % 360) * Math.PI) / 180;
+      const upwindLat = ig.lat - Math.cos(pushRad) * 0.048;
+      const upwindLng = ig.lng - Math.sin(pushRad) * 0.048;
+
+      // Pick landmark farthest from downwind smoke & closest to upwind vector
+      let safeLm = grid.landmarks[0];
+      let bestDist = Infinity;
+      for (const lm of grid.landmarks) {
+        const d = Math.hypot(lm.lat - upwindLat, lm.lng - upwindLng);
+        if (d < bestDist) {
+          bestDist = d;
+          safeLm = lm;
+        }
+      }
+
+      const evacMidLat = (ig.lat + safeLm.lat) / 2 - Math.cos(pushRad) * 0.01;
+      const evacMidLng = (ig.lng + safeLm.lng) / 2 - Math.sin(pushRad) * 0.01;
+
+      const routeCoords: [number, number][] =
+        evacRoute && evacRoute.length >= 2
+          ? evacRoute
+          : [
+              [ig.lat, ig.lng],
+              [evacMidLat, evacMidLng],
+              [safeLm.lat, safeLm.lng],
+            ];
+
+      L.polyline(routeCoords, {
+        color: '#4ade80',
+        weight: 3.5,
+        opacity: 0.92,
+        dashArray: evacRoute && evacRoute.length >= 2 ? undefined : '7 7',
+        interactive: false,
+      }).addTo(group);
+
+      L.marker([safeLm.lat, safeLm.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div style="transform:translate(-26px,8px);background:#15803d;color:#fff;font-size:8.5px;font-weight:800;padding:1.5px 5px;border-radius:4px;border:1px solid #86efac;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.6)">SAFE ZONE</div>`,
+          iconSize: [0, 0],
+        }),
+      })
+        .bindPopup(
+          `<div style="font-size:11px"><strong>Recommended Evacuation Zone</strong><br/>${safeLm.name}<br/><span style="color:#4ade80">Upwind away from fire &amp; smoke drift</span></div>`
+        )
+        .addTo(group);
+    }
+
+    // IoT Forest Sensor Nodes (ESP32 / Arduino)
+    if (layers.iotSensors) {
+      iotNodes.forEach((n) => {
+        L.circleMarker([n.lat, n.lng], {
+          radius: n.alert ? 7 : 5,
+          color: '#0f172a',
+          weight: 1.5,
+          fillColor: n.alert ? '#f43f5e' : '#34d399',
+          fillOpacity: 0.95,
+        })
+          .bindPopup(
+            `<div style="font-size:11px">
+              <strong>${n.nodeId} — ${n.label}</strong><br/>
+              Temp: ${n.tempC}°C · RH: ${n.humidityPct}%<br/>
+              Smoke: <strong>${n.smokePpm} ppm</strong> · Soil: ${n.soilMoisturePct}%<br/>
+              <span style="color:#94a3b8;font-size:9.5px">${n.source === 'live-hardware' ? 'Live Hardware POST' : 'Demo Node'} · Battery ${n.batteryPct}%</span>
+            </div>`
+          )
+          .addTo(group);
+      });
+    }
+
+    // Real NASA FIRMS Satellite Hotspots (only populated when API key is configured)
+    satelliteHotspots.forEach((hs) => {
+      L.circleMarker([hs.lat, hs.lng], {
+        radius: 6,
+        color: '#fef08a',
+        weight: 1.8,
+        fillColor: '#dc2626',
+        fillOpacity: 0.9,
+      })
+        .bindPopup(
+          `<div style="font-size:11px">
+            <strong>NASA FIRMS Detection</strong><br/>
+            Brightness: ${hs.brightness} K · Confidence: ${hs.confidence}<br/>
+            Time: ${hs.acqTime}<br/>
+            Source: ${hs.source}
+          </div>`
+        )
+        .addTo(group);
+    });
+
+    // Citizen Hazard Report Pins
+    citizenPins.forEach((p) => {
+      L.marker([p.lat, p.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div style="transform:translate(-10px,-10px);width:20px;height:20px;border-radius:50%;background:#e11d48;border:2px solid #fff;box-shadow:0 0 12px #e11d48;display:flex;align-items:center;justify-content:center;font-size:10px;color:#fff;font-weight:900">!</div>`,
+          iconSize: [0, 0],
+        }),
+      })
+        .bindPopup(
+          `<div style="font-size:11px">
+            <strong>Citizen Report: ${p.type}</strong><br/>
+            ${p.note}<br/>
+            <span style="color:#94a3b8;font-size:9.5px">Reported at ${p.time}</span>
+          </div>`
+        )
+        .addTo(group);
     });
 
     // AI Fireline glowing polyline
@@ -435,7 +597,25 @@ export default function NilgirisMap({
           .addTo(group);
       });
     }
-  }, [output, ignitions, stepIndex, maxSteps, layers.fireline, layers.units, grid.center]);
+  }, [
+    output,
+    ignitions,
+    citizenPins,
+    iotNodes,
+    satelliteHotspots,
+    stepIndex,
+    maxSteps,
+    layers.fireline,
+    layers.units,
+    layers.smokePlume,
+    layers.evacuation,
+    layers.iotSensors,
+    grid.center,
+    grid.landmarks,
+    evacRoute,
+    weather.windDirectionDeg,
+    weather.windSpeedKmh,
+  ]);
 
   const currentStepData =
     output.containedSteps[Math.min(stepIndex, Math.max(0, output.containedSteps.length - 1))];
@@ -443,8 +623,23 @@ export default function NilgirisMap({
   const fogOpacity = weather.visibilityPct < 50 ? Math.min(0.85, (55 - weather.visibilityPct) / 45) : 0;
 
   return (
-    <div className="relative h-full min-h-[380px] sm:min-h-[480px] rounded-xl overflow-hidden border border-[#1b273d] bg-[#060b14]">
-      <div ref={containerRef} className="w-full h-full z-0 cursor-crosshair" />
+    <div
+      className="relative h-full min-h-[380px] sm:min-h-[480px] rounded-xl overflow-hidden border border-[#1b273d] bg-[#060b14]"
+      style={{ perspective: is3D ? '1100px' : 'none' }}
+    >
+      <div
+        ref={containerRef}
+        className="w-full h-full z-0 cursor-crosshair transition-transform duration-700 ease-out"
+        style={
+          is3D
+            ? {
+                transform: 'rotateX(46deg) scale(1.18)',
+                transformOrigin: '50% 62%',
+                filter: 'contrast(1.06) saturate(1.12)',
+              }
+            : undefined
+        }
+      />
 
       {/* Atmospheric Dense Fog Overlay (Hour 12: The Fog Descends) */}
       {fogOpacity > 0 && (
@@ -467,26 +662,41 @@ export default function NilgirisMap({
         )}
       </div>
 
-      {/* Top-right Wind Compass Rose */}
-      <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-[500] bg-[#060b14]/90 backdrop-blur border border-[#1f304d] rounded-xl p-1.5 sm:p-2.5 flex items-center gap-1.5 sm:gap-2.5 shadow-lg">
-        <div className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-full border border-slate-600 flex items-center justify-center bg-[#0b1220]">
-          <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500" />
-          <div
-            className="absolute inset-0 flex items-start justify-center"
-            style={{ transform: `rotate(${pushDeg}deg)` }}
-          >
-            <div className="w-0 h-0 border-l-[3.5px] border-r-[3.5px] border-b-[8px] sm:border-l-[4px] sm:border-r-[4px] sm:border-b-[9px] border-l-transparent border-r-transparent border-b-orange-400 -mt-0.5" />
+      {/* Top-right Wind Compass + 3D Mountain Tilt Button */}
+      <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-[500] flex flex-col items-end gap-1.5">
+        <div className="bg-[#060b14]/90 backdrop-blur border border-[#1f304d] rounded-xl p-1.5 sm:p-2.5 flex items-center gap-1.5 sm:gap-2.5 shadow-lg">
+          <div className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-full border border-slate-600 flex items-center justify-center bg-[#0b1220]">
+            <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500" />
+            <div
+              className="absolute inset-0 flex items-start justify-center"
+              style={{ transform: `rotate(${pushDeg}deg)` }}
+            >
+              <div className="w-0 h-0 border-l-[3.5px] border-r-[3.5px] border-b-[8px] sm:border-l-[4px] sm:border-r-[4px] sm:border-b-[9px] border-l-transparent border-r-transparent border-b-orange-400 -mt-0.5" />
+            </div>
+          </div>
+          <div className="text-[9px] sm:text-[10px] leading-tight">
+            <div className="text-slate-400 uppercase font-mono">Wind</div>
+            <div className="text-[10.5px] sm:text-xs font-bold font-mono text-orange-300">
+              {weather.windSpeedKmh} → {degToCompass(pushDeg)}
+            </div>
+            <div className="hidden sm:block text-[9.5px] text-slate-400 font-mono">
+              Elev {grid.elevationMin}–{grid.elevationMax}m
+            </div>
           </div>
         </div>
-        <div className="text-[9px] sm:text-[10px] leading-tight">
-          <div className="text-slate-400 uppercase font-mono">Wind</div>
-          <div className="text-[10.5px] sm:text-xs font-bold font-mono text-orange-300">
-            {weather.windSpeedKmh} → {degToCompass(pushDeg)}
-          </div>
-          <div className="hidden sm:block text-[9.5px] text-slate-400 font-mono">
-            Elev {grid.elevationMin}–{grid.elevationMax}m
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={onToggle3D}
+          className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold font-mono flex items-center gap-1 shadow-lg transition-colors cursor-pointer ${
+            is3D
+              ? 'bg-orange-500 border-orange-300 text-slate-950'
+              : 'bg-[#060b14]/90 border-[#1f304d] text-slate-200 hover:border-orange-400'
+          }`}
+          title="Toggle 3D tilted mountain relief view"
+        >
+          <Box className="w-3.5 h-3.5" />
+          {is3D ? '3D VIEW ON' : '3D TILT'}
+        </button>
       </div>
 
       {/* Bottom Compact Map Legend */}
