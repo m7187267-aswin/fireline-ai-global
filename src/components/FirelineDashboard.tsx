@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import {
   Bell,
   BellRing,
+  Bot,
   CloudFog,
   Droplets,
   Flame,
@@ -16,6 +17,7 @@ import {
   Satellite,
   Search,
   SlidersHorizontal,
+  Sunrise,
   Thermometer,
   Trash2,
   Volume2,
@@ -86,6 +88,7 @@ const INITIAL_WEATHER: WeatherState = {
 
 export default function FirelineDashboard() {
   const [lang, setLang] = useState<AppLanguage>('en');
+  const [mobileTab, setMobileTab] = useState<'map' | 'controls' | 'agents' | 'guide'>('map');
   const [activeForest, setActiveForest] = useState<ForestLocation>(INITIAL_FOREST);
   const [grid, setGrid] = useState<TerrainGrid>(() => buildRegionTerrainGrid(INITIAL_FOREST));
   const [weather, setWeather] = useState<WeatherState>(INITIAL_WEATHER);
@@ -515,7 +518,7 @@ export default function FirelineDashboard() {
         };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#060b14] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#060b14] text-slate-100 pb-20 lg:pb-0">
       {/* TOP COMMAND HEADER WITH GLOBAL FOREST SEARCH */}
       <header className="px-3 py-2.5 border-b border-[#1b273d] bg-[#080f1c]/95 backdrop-blur sticky top-0 z-[650]">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -572,7 +575,7 @@ export default function FirelineDashboard() {
                     ? 'உலகின் எந்தக் காட்டையும் தேடுங்கள் (Amazon, Bandipur, Ooty...)'
                     : 'Search ANY forest worldwide (Amazon, California, Bandipur, Ooty...)'
                 }
-                className="w-full bg-transparent text-xs text-white placeholder:text-slate-400 focus:outline-none"
+                className="w-full bg-transparent text-sm sm:text-xs text-white placeholder:text-slate-400 focus:outline-none"
               />
               {searching && <RefreshCw className="w-3.5 h-3.5 text-slate-400 animate-spin" />}
             </div>
@@ -670,7 +673,7 @@ export default function FirelineDashboard() {
         </div>
 
         {/* GLOBAL FOREST QUICK-JUMP STRIP */}
-        <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <span className="text-[10px] font-mono uppercase text-slate-500 mr-1 shrink-0">
             {isTa ? 'காடுகள்:' : 'Forests:'}
           </span>
@@ -756,10 +759,14 @@ export default function FirelineDashboard() {
         </div>
       </div>
 
-      {/* MAIN 3-COLUMN COMMAND CENTER */}
-      <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
+      {/* MAIN 3-COLUMN COMMAND CENTER (Desktop/Laptop: all 3 side-by-side; Mobile/Tablet: clean tab view) */}
+      <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-2.5 sm:p-3">
         {/* LEFT PANEL — Environmental & What-If Controls */}
-        <aside className="lg:col-span-3 xl:col-span-2 bg-[#0b1220] border border-[#1b273d] rounded-xl p-3 flex flex-col gap-3 overflow-y-auto lg:h-[620px]">
+        <aside
+          className={`${
+            mobileTab === 'controls' ? 'flex' : 'hidden'
+          } lg:flex lg:col-span-3 xl:col-span-2 bg-[#0b1220] border border-[#1b273d] rounded-xl p-3 flex-col gap-3 overflow-y-auto lg:h-[620px]`}
+        >
           <div>
             <div className="flex items-center gap-1.5 mb-2">
               <SlidersHorizontal className="w-3.5 h-3.5 text-orange-400" />
@@ -985,7 +992,11 @@ export default function FirelineDashboard() {
         </aside>
 
         {/* CENTERPIECE — Real-World Global Forest Map */}
-        <section className="lg:col-span-5 xl:col-span-7 h-[520px] lg:h-[620px]">
+        <section
+          className={`${
+            mobileTab === 'map' ? 'block' : 'hidden'
+          } lg:block lg:col-span-5 xl:col-span-7 h-[64vh] min-h-[400px] sm:h-[540px] lg:h-[620px]`}
+        >
           <NilgirisMap
             grid={grid}
             weather={weather}
@@ -1015,7 +1026,11 @@ export default function FirelineDashboard() {
         </section>
 
         {/* RIGHT PANEL — Multi-Agent Comms, Impact Scorecard, Top Risks & Ask AI */}
-        <section className="lg:col-span-4 xl:col-span-3 lg:h-[620px]">
+        <section
+          className={`${
+            mobileTab === 'agents' ? 'block' : 'hidden'
+          } lg:block lg:col-span-4 xl:col-span-3 lg:h-[620px]`}
+        >
           <AgentCommsPanel
             output={output}
             weather={weather}
@@ -1024,28 +1039,66 @@ export default function FirelineDashboard() {
         </section>
       </main>
 
-      {/* SIMPLE SUNRISE / SUNSET / PEAK FIRE TIME GUIDE + 24H CHART + DESCRIPTION */}
-      <SunFireGuidePanel
-        lang={lang}
-        grid={grid}
-        weather={weather}
-        sentinel={output.sentinel}
-        hectaresSaved={output.impact.hectaresSaved}
-        onSpeak={handleSpeakSummary}
-        isSpeaking={isSpeaking}
-        voiceStatus={voiceStatus}
-      />
+      {/* GUIDE & TELEMETRY SECTIONS (Always visible on Desktop/Laptop; clean Guide tab on Mobile/Tablet) */}
+      <div className={`${mobileTab === 'guide' ? 'block' : 'hidden'} lg:block`}>
+        {/* SIMPLE SUNRISE / SUNSET / PEAK FIRE TIME GUIDE + 24H CHART + DESCRIPTION */}
+        <SunFireGuidePanel
+          lang={lang}
+          grid={grid}
+          weather={weather}
+          sentinel={output.sentinel}
+          hectaresSaved={output.impact.hectaresSaved}
+          onSpeak={handleSpeakSummary}
+          isSpeaking={isSpeaking}
+          voiceStatus={voiceStatus}
+        />
 
-      {/* ALL POSSIBLE HAZARDS (FIRE, LANDSLIDE, FOG, WIND, FLASH FLOOD) + SAFETY GUIDE */}
-      <MultiHazardPanel lang={lang} grid={grid} hazards={hazards} />
+        {/* ALL POSSIBLE HAZARDS (FIRE, LANDSLIDE, FOG, WIND, FLASH FLOOD) + SAFETY GUIDE */}
+        <MultiHazardPanel lang={lang} grid={grid} hazards={hazards} />
 
-      {/* BOTTOM PANEL — Comparative Burned Area Chart & Unit Dispatch Matrix */}
-      <TelemetryPanel
-        timeSeries={output.timeSeries}
-        units={output.units}
-        currentMinute={stepIndex * 15}
-        pctAreaSaved={output.impact.pctAreaSaved}
-      />
+        {/* BOTTOM PANEL — Comparative Burned Area Chart & Unit Dispatch Matrix */}
+        <TelemetryPanel
+          timeSeries={output.timeSeries}
+          units={output.units}
+          currentMinute={stepIndex * 15}
+          pctAreaSaved={output.impact.pctAreaSaved}
+        />
+      </div>
+
+      {/* MOBILE / TABLET APP BOTTOM NAVIGATION BAR (hidden on laptop/desktop) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-[800] bg-[#080f1c]/95 backdrop-blur-md border-t border-[#1e2e4a] safe-bottom"
+      >
+        <div className="grid grid-cols-4 h-16">
+          {(
+            [
+              ['map', isTa ? 'வரைபடம்' : 'Map', MapIcon],
+              ['controls', isTa ? 'கட்டுப்பாடு' : 'Controls', SlidersHorizontal],
+              ['agents', isTa ? 'AI குழு' : 'Agents', Bot],
+              ['guide', isTa ? 'வழிகாட்டி' : 'Guide', Sunrise],
+            ] as const
+          ).map(([id, label, Icon]) => {
+            const active = mobileTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setMobileTab(id);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold transition-colors ${
+                  active ? 'text-orange-400 bg-orange-500/10' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

@@ -1,11 +1,29 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import 'leaflet/dist/leaflet.css';
 import './globals.css';
 
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: 'cover',
+  themeColor: '#060b14',
+};
+
 export const metadata: Metadata = {
-  title: 'FIRELINE AI — Mission 01 · Nilgiris Multi-Agent Wildfire Command Center',
+  title: 'FIRELINE AI — Global Multi-Agent Forest Fire & Hazard Command Center',
   description:
-    'Ooty Hacks 2026 Mission 01: The Fireline. Real-world Nilgiris terrain, live Open-Meteo weather, physics-based fire spread simulation, and 5 autonomous AI agents.',
+    'Search any forest worldwide. Real-world Open-Meteo weather, DEM terrain, 5 autonomous AI agents, sunrise/sunset peak fire timing, landslide safety, Tamil/English toggle & voice alerts.',
+  manifest: '/manifest.json',
+  icons: {
+    icon: '/icon.svg',
+    apple: '/icon.svg',
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'FIRELINE AI',
+  },
 };
 
 export default function RootLayout({

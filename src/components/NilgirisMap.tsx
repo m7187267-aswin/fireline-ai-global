@@ -238,7 +238,19 @@ export default function NilgirisMap({
     map.fitBounds(boundsTuple, { padding: [18, 18] });
     mapRef.current = map;
 
+    // Auto-resize map cleanly when switching mobile tabs or rotating phone/tablet
+    const resizeObs =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            setTimeout(() => map.invalidateSize(), 60);
+          })
+        : null;
+    if (resizeObs && containerRef.current) {
+      resizeObs.observe(containerRef.current);
+    }
+
     return () => {
+      resizeObs?.disconnect();
       map.remove();
       mapRef.current = null;
       overlayRef.current = null;
@@ -431,7 +443,7 @@ export default function NilgirisMap({
   const fogOpacity = weather.visibilityPct < 50 ? Math.min(0.85, (55 - weather.visibilityPct) / 45) : 0;
 
   return (
-    <div className="relative h-full min-h-[480px] rounded-xl overflow-hidden border border-[#1b273d] bg-[#060b14]">
+    <div className="relative h-full min-h-[380px] sm:min-h-[480px] rounded-xl overflow-hidden border border-[#1b273d] bg-[#060b14]">
       <div ref={containerRef} className="w-full h-full z-0 cursor-crosshair" />
 
       {/* Atmospheric Dense Fog Overlay (Hour 12: The Fog Descends) */}
@@ -440,35 +452,38 @@ export default function NilgirisMap({
       )}
 
       {/* Top-left Map Instruction / Status Badge */}
-      <div className="absolute top-3 left-14 z-[500] flex flex-wrap items-center gap-2 pointer-events-none">
-        <div className="px-2.5 py-1 rounded-lg bg-[#060b14]/85 backdrop-blur border border-[#1f304d] text-[10.5px] font-medium text-slate-200 flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-          Click inside {grid.regionName} box to test fire
+      <div className="absolute top-2.5 left-12 sm:top-3 sm:left-14 z-[500] flex flex-wrap items-center gap-1.5 pointer-events-none max-w-[56%] sm:max-w-none">
+        <div className="px-2 py-1 rounded-lg bg-[#060b14]/88 backdrop-blur border border-[#1f304d] text-[9.5px] sm:text-[10.5px] font-medium text-slate-200 flex items-center gap-1.5 truncate">
+          <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse shrink-0" />
+          <span className="truncate">
+            <span className="hidden sm:inline">Click inside {grid.regionName} box to test fire</span>
+            <span className="sm:hidden">Tap map to test fire</span>
+          </span>
         </div>
         {fogOpacity > 0 && (
-          <div className="px-2.5 py-1 rounded-lg bg-slate-200/90 text-slate-900 text-[10px] font-bold uppercase tracking-wide shadow">
-            Dense Fog Active · {weather.visibilityPct}% Visibility
+          <div className="px-2 py-0.5 rounded-lg bg-slate-200/90 text-slate-900 text-[9.5px] font-bold uppercase tracking-wide shadow">
+            Fog · {weather.visibilityPct}%
           </div>
         )}
       </div>
 
       {/* Top-right Wind Compass Rose */}
-      <div className="absolute top-3 right-3 z-[500] bg-[#060b14]/88 backdrop-blur border border-[#1f304d] rounded-xl p-2.5 flex items-center gap-2.5 shadow-lg">
-        <div className="relative w-10 h-10 rounded-full border border-slate-600 flex items-center justify-center bg-[#0b1220]">
-          <Compass className="w-4 h-4 text-slate-500" />
+      <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-[500] bg-[#060b14]/90 backdrop-blur border border-[#1f304d] rounded-xl p-1.5 sm:p-2.5 flex items-center gap-1.5 sm:gap-2.5 shadow-lg">
+        <div className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-full border border-slate-600 flex items-center justify-center bg-[#0b1220]">
+          <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500" />
           <div
             className="absolute inset-0 flex items-start justify-center"
             style={{ transform: `rotate(${pushDeg}deg)` }}
           >
-            <div className="w-0 h-0 border-l-[4px] border-r-[4px] border-b-[9px] border-l-transparent border-r-transparent border-b-orange-400 -mt-0.5" />
+            <div className="w-0 h-0 border-l-[3.5px] border-r-[3.5px] border-b-[8px] sm:border-l-[4px] sm:border-r-[4px] sm:border-b-[9px] border-l-transparent border-r-transparent border-b-orange-400 -mt-0.5" />
           </div>
         </div>
-        <div className="text-[10px] leading-tight">
-          <div className="text-slate-400 uppercase font-mono">Wind Push</div>
-          <div className="text-xs font-bold font-mono text-orange-300">
-            {weather.windSpeedKmh} km/h → {degToCompass(pushDeg)}
+        <div className="text-[9px] sm:text-[10px] leading-tight">
+          <div className="text-slate-400 uppercase font-mono">Wind</div>
+          <div className="text-[10.5px] sm:text-xs font-bold font-mono text-orange-300">
+            {weather.windSpeedKmh} → {degToCompass(pushDeg)}
           </div>
-          <div className="text-[9.5px] text-slate-400 font-mono">
+          <div className="hidden sm:block text-[9.5px] text-slate-400 font-mono">
             Elev {grid.elevationMin}–{grid.elevationMax}m
           </div>
         </div>

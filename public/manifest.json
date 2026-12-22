@@ -1,0 +1,18 @@
+{
+  "name": "FIRELINE AI — Global Forest Fire & Hazard Command Center",
+  "short_name": "FIRELINE AI",
+  "description": "Global multi-agent AI forest fire prediction, real-time alerts, sunrise/fire timing, and landslide safety guide for everyone.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060b14",
+  "theme_color": "#060b14",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

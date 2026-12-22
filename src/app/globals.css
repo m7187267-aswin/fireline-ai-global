@@ -11,6 +11,30 @@ body {
   background-color: #060b14;
   color: #e2e8f0;
   overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Bigger touch-friendly slider thumb on mobile/tablet */
+@media (max-width: 1023px) {
+  input[type='range'].tactical-slider {
+    height: 7px;
+  }
+  input[type='range'].tactical-slider::-webkit-slider-thumb {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 /* Custom sleek scrollbars */
