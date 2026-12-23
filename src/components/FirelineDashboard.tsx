@@ -41,6 +41,11 @@ import { assessMultiHazards } from '@/lib/hazards';
 import { exportIncidentReportPdf } from '@/lib/exportReport';
 import { I18N, LANGUAGE_OPTIONS } from '@/lib/i18n';
 import {
+  fetchLiveAirQualityClient,
+  fetchLiveElevationClient,
+  fetchLiveWeatherClient,
+} from '@/lib/liveEnvironment';
+import {
   playAlertChime,
   sendBrowserNotification,
   speakTextSafely,
@@ -76,22 +81,22 @@ const NilgirisMap = dynamic(() => import('./NilgirisMap'), {
 const INITIAL_FOREST = GLOBAL_FOREST_PRESETS[0];
 
 const INITIAL_WEATHER: WeatherState = {
-  temperatureC: 24,
-  humidityPct: 42,
-  windSpeedKmh: 19,
-  windDirectionDeg: 240,
+  temperatureC: 19.5,
+  humidityPct: 58,
+  windSpeedKmh: 7,
+  windDirectionDeg: 220,
   precipitationMm: 0,
   visibilityPct: 88,
-  cloudCoverPct: 28,
+  cloudCoverPct: 30,
   source: 'simulated-override',
-  locationLabel: `${INITIAL_FOREST.name} (${INITIAL_FOREST.lat.toFixed(2)}°, ${INITIAL_FOREST.lng.toFixed(2)}°)`,
+  locationLabel: `${INITIAL_FOREST.name} (Syncing live...)`,
   timezone: 'IST',
-  sunrise: '06:28',
-  sunset: '18:05',
+  sunrise: '06:38',
+  sunset: '18:06',
   peakFireStart: '12:00',
-  peakFireEnd: '16:00',
-  peakFireScore: 56,
-  safeWindow: '04:00 – 08:00',
+  peakFireEnd: '15:00',
+  peakFireScore: 34,
+  safeWindow: '04:00 – 07:00',
   updatedAt: '',
 };
 
@@ -109,9 +114,8 @@ export default function FirelineDashboard() {
   const [searching, setSearching] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
-  const [ignitions, setIgnitions] = useState<{ lat: number; lng: number }[]>([
-    { lat: 11.391, lng: 76.742 },
-  ]);
+  const [ignitions, setIgnitions] = useState<{ lat: number; lng: number }[]>([]);
+  const [testFireMode, setTestFireMode] = useState<boolean>(false);
   const [activeScenarioId, setActiveScenarioId] = useState<string>('live');
   const [replanEvent, setReplanEvent] = useState<string | undefined>(undefined);
 
@@ -194,7 +198,8 @@ export default function FirelineDashboard() {
   const isTa = lang === 'ta';
   const t = I18N[lang];
 
-  // Fetch REAL live weather + sun times + 24h forecast + real elevation DEM + AQI + NASA FIRMS + IoT
+  // Fetch REAL live weather, DEM elevation & Air Quality DIRECTLY from browser first
+  // (bypasses Render's shared-IP Open-Meteo rate limit so EVERY forest gets real live data!)
   const fetchForestEnvironment = useCallback(async (forest: ForestLocation) => {
     setLoadingLive(true);
     const bounds =
@@ -203,49 +208,28 @@ export default function FirelineDashboard() {
         : buildBoundsAround(forest.lat, forest.lng, 12);
 
     try {
-      const [wRes, eRes, aRes, hRes, iRes] = await Promise.all([
-        fetch(
-          `/api/weather?lat=${forest.lat}&lng=${forest.lng}&name=${encodeURIComponent(
-            forest.name
-          )}`,
-          { cache: 'no-store' }
-        ),
-        fetch(
-          `/api/elevation?south=${bounds.south}&north=${bounds.north}&west=${bounds.west}&east=${bounds.east}`,
-          { cache: 'no-store' }
-        ),
-        fetch(`/api/air-quality?lat=${forest.lat}&lng=${forest.lng}`, { cache: 'no-store' }),
+      const [wData, elevData, aqiData, hRes, iRes] = await Promise.all([
+        fetchLiveWeatherClient(forest),
+        fetchLiveElevationClient(bounds),
+        fetchLiveAirQualityClient(forest),
         fetch(
           `/api/hotspots?south=${bounds.south}&north=${bounds.north}&west=${bounds.west}&east=${bounds.east}`,
           { cache: 'no-store' }
+        ).catch(() => null),
+        fetch(`/api/iot?lat=${forest.lat}&lng=${forest.lng}`, { cache: 'no-store' }).catch(
+          () => null
         ),
-        fetch(`/api/iot?lat=${forest.lat}&lng=${forest.lng}`, { cache: 'no-store' }),
       ]);
 
-      if (wRes.ok) {
-        const wData: WeatherState = await wRes.json();
-        setLiveWeatherCache(wData);
-        setWeather(wData);
-      }
+      setLiveWeatherCache(wData);
+      setWeather(wData);
+      setGrid(buildRegionTerrainGrid(forest, elevData));
+      setAirQuality(aqiData);
 
-      if (eRes.ok) {
-        const eData: { source: string; elevation: number[] | null } = await eRes.json();
-        if (Array.isArray(eData.elevation) && eData.elevation.length > 0) {
-          setGrid(buildRegionTerrainGrid(forest, eData.elevation));
-        } else {
-          setGrid(buildRegionTerrainGrid(forest));
-        }
-      } else {
-        setGrid(buildRegionTerrainGrid(forest));
-      }
-
-      if (aRes.ok) {
-        setAirQuality(await aRes.json());
-      }
-      if (hRes.ok) {
+      if (hRes && hRes.ok) {
         setHotspotsInfo(await hRes.json());
       }
-      if (iRes.ok) {
+      if (iRes && iRes.ok) {
         const iData: { mode: 'demo-simulated' | 'live-hardware'; nodes: IoTSensorReading[] } =
           await iRes.json();
         setIotMode(iData.mode);
@@ -354,12 +338,12 @@ export default function FirelineDashboard() {
       setActiveScenarioId('live');
       setReplanEvent(undefined);
       prevWeatherRef.current = null;
-      // Place default demo ignition slightly offset from center
       setGrid(buildRegionTerrainGrid(forest));
-      const ignLat = forest.id === 'ooty-nilgiris' ? 11.391 : +(forest.lat - 0.015).toFixed(4);
-      const ignLng = forest.id === 'ooty-nilgiris' ? 76.742 : +(forest.lng + 0.018).toFixed(4);
-      setIgnitions([{ lat: ignLat, lng: ignLng }]);
-      setStepIndex(4);
+      // Start in clean live monitoring mode (no fake alarm on switch!)
+      setIgnitions([]);
+      setLiveAlert(null);
+      setTestFireMode(false);
+      setStepIndex(0);
       setIsPlaying(false);
       void fetchForestEnvironment(forest);
     },
@@ -497,12 +481,12 @@ export default function FirelineDashboard() {
       const lm = findNearestLandmark(lat, lng, grid.landmarks);
       triggerInstantAlert(
         isTa
-          ? `🚨 தீ எச்சரிக்கை — ${grid.regionName}`
-          : `🚨 FIRE ALERT — ${grid.regionName}`,
+          ? `🧪 மாதிரி தீ சோதனை — ${grid.regionName}`
+          : `🧪 TEST FIRE SIMULATION — ${grid.regionName}`,
         isTa
-          ? `${lm.name} அருகே தீ கண்டறியப்பட்டது (${lat.toFixed(3)}°, ${lng.toFixed(3)}°). 5 AI Agents உடனே Fireline & மீட்புக் குழுக்களை அனுப்பியுள்ளன!`
-          : `Fire detected near ${lm.name} (${lat.toFixed(3)}°, ${lng.toFixed(3)}°). 5 AI Agents deployed Fireline & rescue routes!`,
-        'fire'
+          ? `${lm.name} அருகே மாதிரி தீ வைக்கப்பட்டது (${lat.toFixed(3)}°, ${lng.toFixed(3)}°). 5 AI Agents Fireline & மீட்பு வழியைக் கணக்கிட்டுள்ளன.`
+          : `Simulated fire placed near ${lm.name} (${lat.toFixed(3)}°, ${lng.toFixed(3)}°). 5 AI Agents deployed Fireline & rescue routes (simulation only).`,
+        'hazard'
       );
     },
     [grid.landmarks, grid.regionName, isTa, triggerInstantAlert]
@@ -1146,8 +1130,10 @@ export default function FirelineDashboard() {
             playbackSpeed={playbackSpeed}
             baseMap={baseMap}
             is3D={is3D}
+            testFireMode={testFireMode}
             evacRoute={evacRoute}
             onToggle3D={() => setIs3D((v) => !v)}
+            onToggleTestFireMode={() => setTestFireMode((v) => !v)}
             layers={layers}
             onIgniteAt={handleIgniteAt}
             onStepChange={(s) => {

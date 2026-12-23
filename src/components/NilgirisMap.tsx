@@ -5,6 +5,7 @@ import L from 'leaflet';
 import {
   FUEL_METADATA,
   isInsideBounds,
+  latLngToCell,
 } from '@/lib/nilgirisData';
 import {
   CommanderOutput,
@@ -54,8 +55,10 @@ interface NilgirisMapProps {
   playbackSpeed: 1 | 2 | 4;
   baseMap: BaseMapStyle;
   is3D: boolean;
+  testFireMode: boolean;
   evacRoute?: [number, number][];
   onToggle3D: () => void;
+  onToggleTestFireMode: () => void;
   layers: LayerVisibility;
   onIgniteAt: (lat: number, lng: number) => void;
   onStepChange: (step: number) => void;
@@ -210,8 +213,10 @@ export default function NilgirisMap({
   playbackSpeed,
   baseMap,
   is3D,
+  testFireMode,
   evacRoute,
   onToggle3D,
+  onToggleTestFireMode,
   layers,
   onIgniteAt,
   onStepChange,
@@ -230,6 +235,12 @@ export default function NilgirisMap({
   igniteCallbackRef.current = onIgniteAt;
   const boundsRef = useRef(grid.bounds);
   boundsRef.current = grid.bounds;
+  const testModeRef = useRef(testFireMode);
+  testModeRef.current = testFireMode;
+  const gridRef = useRef(grid);
+  gridRef.current = grid;
+  const riskRef = useRef(output.oracle.riskGrid);
+  riskRef.current = output.oracle.riskGrid;
 
   const boundsTuple = useMemo(
     () =>
@@ -256,8 +267,31 @@ export default function NilgirisMap({
     landmarkGroupRef.current = L.layerGroup().addTo(map);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
-      if (isInsideBounds(e.latlng.lat, e.latlng.lng, boundsRef.current)) {
+      if (!isInsideBounds(e.latlng.lat, e.latlng.lng, boundsRef.current)) return;
+      if (testModeRef.current) {
         igniteCallbackRef.current(e.latlng.lat, e.latlng.lng);
+      } else {
+        // Safe Inspect mode: show real terrain info popup (NO accidental fire alert!)
+        const g = gridRef.current;
+        const { row, col } = latLngToCell(e.latlng.lat, e.latlng.lng, g.bounds);
+        const idx = row * g.cols + col;
+        const elev = g.elevation[idx] ?? 0;
+        const slope = g.slopeDeg[idx] ?? 0;
+        const fuelLabel = FUEL_METADATA[g.fuel[idx]]?.label ?? 'Forest';
+        const risk = riskRef.current[idx] ?? 0;
+        L.popup()
+          .setLatLng(e.latlng)
+          .setContent(
+            `<div style="font-size:11px;min-width:170px">
+              <strong style="color:#38bdf8">${g.regionName}</strong><br/>
+              <span style="color:#94a3b8">${e.latlng.lat.toFixed(4)}°, ${e.latlng.lng.toFixed(4)}°</span><br/>
+              Elev: <strong>${elev} m</strong> · Slope: <strong>${slope}°</strong><br/>
+              Fuel: <strong>${fuelLabel}</strong><br/>
+              Ignition Risk: <strong style="color:${risk >= 65 ? '#fb7185' : risk >= 45 ? '#fbbf24' : '#4ade80'}">${risk}/100</strong><br/>
+              <span style="color:#94a3b8;font-size:9.5px">Turn on <b>Test Fire Mode</b> above to simulate a fire here.</span>
+            </div>`
+          )
+          .openOn(map);
       }
     });
 
@@ -646,17 +680,27 @@ export default function NilgirisMap({
         <div className="absolute inset-0 fog-veil z-[400]" style={{ opacity: fogOpacity }} />
       )}
 
-      {/* Top-left Map Instruction / Status Badge */}
-      <div className="absolute top-2.5 left-12 sm:top-3 sm:left-14 z-[500] flex flex-wrap items-center gap-1.5 pointer-events-none max-w-[56%] sm:max-w-none">
-        <div className="px-2 py-1 rounded-lg bg-[#060b14]/88 backdrop-blur border border-[#1f304d] text-[9.5px] sm:text-[10.5px] font-medium text-slate-200 flex items-center gap-1.5 truncate">
-          <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse shrink-0" />
-          <span className="truncate">
-            <span className="hidden sm:inline">Click inside {grid.regionName} box to test fire</span>
-            <span className="sm:hidden">Tap map to test fire</span>
-          </span>
-        </div>
+      {/* Top-left Map Mode Toggle: Safe Inspect vs Test Fire */}
+      <div className="absolute top-2.5 left-12 sm:top-3 sm:left-14 z-[500] flex flex-wrap items-center gap-1.5 max-w-[58%] sm:max-w-none">
+        <button
+          type="button"
+          onClick={onToggleTestFireMode}
+          className={`px-2.5 py-1 rounded-lg backdrop-blur border text-[9.5px] sm:text-[10.5px] font-bold flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer ${
+            testFireMode
+              ? 'bg-orange-500 border-orange-300 text-slate-950'
+              : 'bg-[#060b14]/90 border-[#1f304d] text-slate-100 hover:border-orange-400'
+          }`}
+          title="Toggle between safe Inspect mode and Test Fire simulation mode"
+        >
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              testFireMode ? 'bg-slate-950 animate-pulse' : 'bg-emerald-400'
+            }`}
+          />
+          <span>{testFireMode ? 'TEST FIRE ON (Tap Map)' : 'Inspect Mode · Test Fire'}</span>
+        </button>
         {fogOpacity > 0 && (
-          <div className="px-2 py-0.5 rounded-lg bg-slate-200/90 text-slate-900 text-[9.5px] font-bold uppercase tracking-wide shadow">
+          <div className="px-2 py-0.5 rounded-lg bg-slate-200/90 text-slate-900 text-[9.5px] font-bold uppercase tracking-wide shadow pointer-events-none">
             Fog · {weather.visibilityPct}%
           </div>
         )}

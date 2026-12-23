@@ -184,7 +184,7 @@ export const NILGIRIS_LANDMARKS: Landmark[] = [
   },
   {
     id: 'pykara',
-    name: 'Pykara & Wenlock Downs',
+    name: 'Pykara Downs',
     type: 'forest',
     lat: 11.4729,
     lng: 76.6041,
@@ -213,7 +213,7 @@ export const NILGIRIS_LANDMARKS: Landmark[] = [
   },
   {
     id: 'glenmorgan',
-    name: 'Glenmorgan Estate Ridge',
+    name: 'Glenmorgan Ridge',
     type: 'forest',
     lat: 11.472,
     lng: 76.649,
